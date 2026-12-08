@@ -10,7 +10,6 @@ use App\Models\Subcategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
-use Illuminate\Support\Facades\Vite;
 use Tests\TestCase;
 
 class CategoryDiscoveryTest extends TestCase
@@ -20,7 +19,7 @@ class CategoryDiscoveryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Vite::fake();
+        $this->withoutVite();
     }
 
     public function test_category_index_lists_only_active_categories_with_public_listing_counts(): void
