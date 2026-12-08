@@ -1,12 +1,12 @@
 <?php
 
-use App\Http\Controllers\Api\PublicCatalogController;
-use App\Http\Controllers\Api\StorefrontController;
-use App\Http\Controllers\Integration\ManagementSyncController;
-use App\Http\Middleware\VerifyManagementIntegrationSignature;
-use App\Services\PaymentGatewayService;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
+use App\\Http\\Controllers\\Api\\PublicCatalogController;
+use App\\Http\\Controllers\\Api\\StorefrontController;
+use App\\Http\\Controllers\\Integration\\ManagementSyncController;
+use App\\Http\\Middleware\\VerifyManagementIntegrationSignature;
+use App\\Services\\PaymentGatewayService;
+use Illuminate\\Http\\Request;
+use Illuminate\\Support\\Facades\\Route;
 
 // Public React storefront catalogue.
 Route::get('/catalog', [PublicCatalogController::class, 'index']);
@@ -21,28 +21,34 @@ Route::middleware('web')->prefix('storefront')->group(function () {
     Route::post('/logout', [StorefrontController::class, 'logout']);
 
     Route::get('/meta', [StorefrontController::class, 'catalogMeta']);
-    Route::middleware(['auth'])->group(function () {
-        Route::get('/cart', [StorefrontController::class, 'cart']);
-        Route::post('/cart/items', [StorefrontController::class, 'addCartItem']);
-        Route::patch('/cart/items/{cartItem}', [StorefrontController::class, 'updateCartItem']);
-        Route::delete('/cart/items/{cartItem}', [StorefrontController::class, 'deleteCartItem']);
-        Route::post('/checkout', [StorefrontController::class, 'checkout']);
-        Route::post('/payments/{transaction}/sandbox-confirm', [StorefrontController::class, 'sandboxConfirmPayment']);
-        Route::get('/orders', [StorefrontController::class, 'orders']);
-        Route::get('/orders/{order}', [StorefrontController::class, 'showOrder']);
-        Route::post('/orders/{order}/confirm-collection', [StorefrontController::class, 'confirmCollection']);
-        Route::post('/orders/{order}/feedback', [StorefrontController::class, 'feedback']);
-        Route::get('/addresses', [StorefrontController::class, 'addresses']);
-        Route::post('/addresses', [StorefrontController::class, 'saveAddress']);
-        Route::get('/wishlist', [StorefrontController::class, 'wishlist']);
-        Route::post('/wishlist/{product}', [StorefrontController::class, 'toggleWishlist']);
-        Route::post('/coupons/validate', [StorefrontController::class, 'validateCoupon']);
+
+    Route::middleware('auth')->group(function () {
+        // Support is shared by customer and seller accounts.
         Route::get('/support/tickets', [StorefrontController::class, 'tickets']);
         Route::post('/support/tickets', [StorefrontController::class, 'createTicket']);
-        Route::get('/profile', [StorefrontController::class, 'customerProfile'])->middleware('customer');
-        Route::patch('/profile', [StorefrontController::class, 'updateCustomerProfile'])->middleware('customer');
-        Route::get('/rewards', [StorefrontController::class, 'rewards'])->middleware('customer');
-        Route::post('/rewards/redeem', [StorefrontController::class, 'redeemRewards'])->middleware('customer');
+
+        // Buyer-only actions must not be available to seller accounts.
+        Route::middleware('customer')->group(function () {
+            Route::get('/cart', [StorefrontController::class, 'cart']);
+            Route::post('/cart/items', [StorefrontController::class, 'addCartItem']);
+            Route::patch('/cart/items/{cartItem}', [StorefrontController::class, 'updateCartItem']);
+            Route::delete('/cart/items/{cartItem}', [StorefrontController::class, 'deleteCartItem']);
+            Route::post('/checkout', [StorefrontController::class, 'checkout']);
+            Route::post('/payments/{transaction}/sandbox-confirm', [StorefrontController::class, 'sandboxConfirmPayment']);
+            Route::get('/orders', [StorefrontController::class, 'orders']);
+            Route::get('/orders/{order}', [StorefrontController::class, 'showOrder']);
+            Route::post('/orders/{order}/confirm-collection', [StorefrontController::class, 'confirmCollection']);
+            Route::post('/orders/{order}/feedback', [StorefrontController::class, 'feedback']);
+            Route::get('/addresses', [StorefrontController::class, 'addresses']);
+            Route::post('/addresses', [StorefrontController::class, 'saveAddress']);
+            Route::get('/wishlist', [StorefrontController::class, 'wishlist']);
+            Route::post('/wishlist/{product}', [StorefrontController::class, 'toggleWishlist']);
+            Route::post('/coupons/validate', [StorefrontController::class, 'validateCoupon']);
+            Route::get('/profile', [StorefrontController::class, 'customerProfile']);
+            Route::patch('/profile', [StorefrontController::class, 'updateCustomerProfile']);
+            Route::get('/rewards', [StorefrontController::class, 'rewards']);
+            Route::post('/rewards/redeem', [StorefrontController::class, 'redeemRewards']);
+        });
 
         Route::prefix('seller')->middleware('seller')->group(function () {
             Route::get('/dashboard', [StorefrontController::class, 'sellerDashboard']);
