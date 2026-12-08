@@ -71,6 +71,7 @@ class ManagementSyncController extends Controller
         ]);
 
         abort_unless($order->payment_status === 'paid', 409, 'Payment must be verified before fulfilment receipt can be confirmed.');
+        abort_unless($data['type'] === $order->fulfilment_method, 409, 'Receipt type does not match the order fulfilment method.');
         $order->load('sellerItems');
         abort_unless(
             $order->sellerItems->isNotEmpty() && $order->sellerItems->every(fn (SellerOrderItem $item) => $item->stage_two_status === 'passed'),
