@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Location;
 use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -133,7 +134,7 @@ class MarketplaceController extends Controller
                 'subcategory' => $listing->subcategory?->only(['name', 'slug']),
                 'images' => $listing->images->map(fn ($image) => str_starts_with($image->storage_path, 'http')
                     ? $image->storage_path
-                    : \\Illuminate\\Support\\Facades\\Storage::url($image->storage_path))->values(),
+                    : Storage::url($image->storage_path))->values(),
                 'stock' => $stockForVariation(null),
                 'variations' => $listing->variations->map(fn ($variation) => [
                     'id' => (string) $variation->id,
