@@ -43,12 +43,57 @@ const props = defineProps<{ product: ProductDetail }>();
 const selectedImage = ref(0);
 const selectedVariationId = ref(props.product.variations[0]?.id ?? '');
 const quantity = ref(1);
+const addingToCart = ref(false);
+const cartMessage = ref('');
+const cartError = ref('');
+let csrfToken = '';
 const selectedVariation = computed(() =>
   props.product.variations.find((variation) => variation.id === selectedVariationId.value) ?? null
 );
 const availableStock = computed(() => selectedVariation.value?.stock ?? props.product.stock);
 const displayedPrice = computed(() => props.product.price + (selectedVariation.value?.price_delta ?? 0));
 const imageList = computed(() => props.product.images ?? []);
+
+
+async function addToCart() {
+  addingToCart.value = true;
+  cartMessage.value = '';
+  cartError.value = '';
+  try {
+    if (!csrfToken) {
+      const csrfResponse = await fetch('/api/storefront/csrf', { credentials: 'same-origin' });
+      if (!csrfResponse.ok) throw new Error('Please sign in before adding items to your cart.');
+      const csrfData = await csrfResponse.json();
+      csrfToken = csrfData.csrf_token;
+    }
+    const response = await fetch('/api/storefront/cart/items', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRF-TOKEN': csrfToken,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        product_id: Number(props.product.id),
+        variation_id: selectedVariationId.value ? Number(selectedVariationId.value) : null,
+        quantity: quantity.value,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) throw new Error('Please sign in to add this item to your cart.');
+    if (!response.ok) {
+      const firstError = data.errors ? Object.values(data.errors).flat()[0] : null;
+      throw new Error(String(firstError || data.message || 'Unable to add this item right now.'));
+    }
+    cartMessage.value = 'Added to your cart.';
+  } catch (error) {
+    cartError.value = error instanceof Error ? error.message : 'Unable to add this item right now.';
+  } finally {
+    addingToCart.value = false;
+  }
+}
 
 watch(() => props.product.id, () => {
   selectedImage.value = 0;
@@ -129,6 +174,8 @@ watch(() => props.product.id, () => {
             </div>
           </div>
 
+          <p v-if="cartMessage" role="status" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{{ cartMessage }} <Link href="/cart" class="font-semibold underline">View cart</Link></p>
+          <p v-if="cartError" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ cartError }} <Link href="/login" class="font-semibold underline">Sign in</Link></p>
           <div class="flex items-center justify-between text-sm">
             <span class="font-semibold">Availability</span>
             <span :class="availableStock > 0 ? 'text-emerald-700' : 'text-red-600'">
@@ -140,6 +187,10 @@ watch(() => props.product.id, () => {
             <input id="product-quantity" v-model.number="quantity" type="number" min="1" :max="Math.max(availableStock, 1)"
               :disabled="availableStock < 1" class="w-24 rounded-lg border border-stone-300 px-3 py-2 text-sm" />
           </div>
+          <button type="button" :disabled="availableStock < 1 || addingToCart || quantity < 1 || quantity > availableStock" @click="addToCart"
+            class="w-full rounded-lg bg-amber-800 px-5 py-3 text-sm font-semibold text-white hover:bg-amber-900 disabled:cursor-not-allowed disabled:bg-stone-300">
+            {{ addingToCart ? 'Adding…' : 'Add to cart' }}
+          </button>
           <p class="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">
             BuyHive listings shown here have passed pre-listing inspection and belong to approved sellers. Seller contact and identity details remain private.
           </p>
