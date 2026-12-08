@@ -17,7 +17,7 @@ Route::get('/occasions', fn () => Inertia::render('Customer/Occasions'))->name('
 Route::get('/locations', fn () => Inertia::render('Customer/Locations'))->name('locations');
 Route::get('/trending', fn () => Inertia::render('Customer/Trending'))->name('trending');
 Route::get('/new-arrivals', fn () => Inertia::render('Customer/NewArrivals'))->name('new-arrivals');
-Route::get('/products/{product}', fn (string $product) => Inertia::render('Customer/ProductDetail', ['id' => $product]))->name('products.show');
+Route::get('/products/{product}', [MarketplaceController::class, 'showProduct'])->name('products.show');
 Route::get('/support', fn () => Inertia::render('Support'))->name('support');
 Route::get('/contact', fn () => Inertia::render('Contact'))->name('contact');
 Route::get('/about', fn () => Inertia::render('About'))->name('about');
