@@ -1,0 +1,85 @@
+name: BuyHive CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - chore/laravel-test-readiness
+      - Jaccie-Jay
+  pull_request:
+    branches:
+      - main
+      - chore/laravel-test-readiness
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Root frontend type-check and production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install root frontend dependencies
+        run: npm install
+      - name: Type-check root frontend
+        run: npm run lint
+      - name: Build root frontend
+        run: npm run build
+
+  laravel-frontend:
+    name: Laravel Vue and Inertia production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Laravel frontend dependencies
+        run: npm install
+      - name: Build Laravel frontend
+        run: npm run build
+
+  backend:
+    name: Laravel application, migrations and feature tests
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite, sqlite3
+          tools: composer:v2
+      - name: Validate Composer manifest and lock file
+        working-directory: laravel-app
+        run: composer validate --no-check-publish
+      - name: Install PHP dependencies
+        working-directory: laravel-app
+        run: composer install --no-interaction --prefer-dist
+      - name: Prepare Laravel environment
+        working-directory: laravel-app
+        run: cp .env.example .env
+      - name: Check PHP syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            php -l "$file"
+          done < <(find laravel-app -type f -name '*.php' -not -path '*/vendor/*' -print0)
+      - name: Boot Laravel and list routes
+        working-directory: laravel-app
+        run: php artisan route:list
+      - name: Run backend feature tests with diagnostics
+        working-directory: laravel-app
+        run: php artisan test --display-warnings --display-deprecations
