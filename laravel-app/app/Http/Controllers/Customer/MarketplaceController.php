@@ -88,6 +88,68 @@ class MarketplaceController extends Controller
         ]);
     }
 
+
+    public function showProduct(string $product): Response
+    {
+        $listing = Product::query()
+            ->publiclyListable()
+            ->with(['category', 'subcategory', 'location', 'images', 'variations', 'inventories', 'reviews'])
+            ->where(function ($query) use ($product) {
+                if (ctype_digit($product)) {
+                    $query->where('id', (int) $product)->orWhere('slug', $product);
+                } else {
+                    $query->where('slug', $product);
+                }
+            })
+            ->firstOrFail();
+
+        $stockForVariation = fn (?int $variationId): int => max(
+            0,
+            (int) $listing->inventories
+                ->where('product_variation_id', $variationId)
+                ->sum('available_quantity')
+        );
+
+        return Inertia::render('Customer/ProductDetail', [
+            'product' => [
+                'id' => (string) $listing->id,
+                'sku' => $listing->sku,
+                'name' => $listing->name,
+                'slug' => $listing->slug,
+                'brand' => $listing->brand,
+                'description' => $listing->description,
+                'specifications' => $listing->specifications ?? [],
+                'condition' => $listing->condition,
+                'price' => (float) $listing->price,
+                'original_price' => $listing->original_price !== null ? (float) $listing->original_price : null,
+                'town' => $listing->town,
+                'county_name' => $listing->location?->county_name,
+                'delivery_available' => (bool) $listing->delivery_available,
+                'collection_available' => (bool) $listing->collection_available,
+                'warranty_info' => $listing->warranty_info,
+                'inspection_badge' => 'BuyHive Inspected Product',
+                'seller_label' => 'BuyHive Verified Seller',
+                'category' => $listing->category?->only(['name', 'slug']),
+                'subcategory' => $listing->subcategory?->only(['name', 'slug']),
+                'images' => $listing->images->map(fn ($image) => str_starts_with($image->storage_path, 'http')
+                    ? $image->storage_path
+                    : \\Illuminate\\Support\\Facades\\Storage::url($image->storage_path))->values(),
+                'stock' => $stockForVariation(null),
+                'variations' => $listing->variations->map(fn ($variation) => [
+                    'id' => (string) $variation->id,
+                    'label' => $variation->label,
+                    'size' => $variation->size,
+                    'colour' => $variation->colour,
+                    'model' => $variation->model,
+                    'price_delta' => (float) $variation->price_delta,
+                    'stock' => $stockForVariation((int) $variation->id),
+                ])->values(),
+                'rating_average' => (float) ($listing->reviews->avg('rating') ?? 0),
+                'rating_count' => $listing->reviews->count(),
+            ],
+        ]);
+    }
+
     public function dashboard(Request $request): Response
     {
         $products = Product::query()
