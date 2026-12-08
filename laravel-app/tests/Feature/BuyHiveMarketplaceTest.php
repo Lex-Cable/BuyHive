@@ -264,6 +264,47 @@ class BuyHiveMarketplaceTest extends TestCase
         $this->getJson('/api/storefront/orders')->assertUnauthorized();
     }
 
+
+    public function test_cart_does_not_expose_products_that_are_no_longer_publicly_listable(): void
+    {
+        $customer = User::factory()->create(['primary_role' => 'customer']);
+        $sellerUser = User::factory()->seller()->create();
+        $seller = SellerProfile::create([
+            'user_id' => $sellerUser->id,
+            'seller_type' => 'individual',
+            'business_name' => 'Private Seller Identity',
+            'town' => 'Nairobi',
+            'verification_status' => 'approved',
+        ]);
+        [$category, $subcategory, $location] = $this->catalogFixtures();
+        $product = Product::create([
+            'seller_profile_id' => $seller->id,
+            'category_id' => $category->id,
+            'subcategory_id' => $subcategory->id,
+            'location_id' => $location->id,
+            'sku' => 'BH-CART-HIDDEN',
+            'name' => 'Paused Private Listing',
+            'slug' => 'paused-private-listing',
+            'description' => 'This item was paused after being added to the cart.',
+            'price' => 1200,
+            'town' => 'Nairobi',
+            'stage_one_status' => 'approved',
+            'is_published' => true,
+            'is_paused' => true,
+        ]);
+        $cart = Cart::create(['user_id' => $customer->id]);
+        CartItem::create(['cart_id' => $cart->id, 'product_id' => $product->id, 'quantity' => 1]);
+
+        $response = $this->actingAs($customer)->getJson('/api/storefront/cart');
+
+        $response->assertOk()
+            ->assertJsonPath('items.0.productId', (string) $product->id)
+            ->assertJsonPath('items.0.product', null)
+            ->assertJsonMissing(['name' => 'Paused Private Listing']);
+
+        $this->assertStringNotContainsString('Private Seller Identity', $response->getContent());
+    }
+
     public function test_failed_payment_releases_reserved_inventory_once(): void
     {
         $customer = User::factory()->create();
