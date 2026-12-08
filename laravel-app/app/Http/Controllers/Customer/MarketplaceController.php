@@ -38,6 +38,56 @@ class MarketplaceController extends Controller
         ]);
     }
 
+    public function categories(): Response
+    {
+        $categories = Category::query()
+            ->where('is_active', true)
+            ->with(['subcategories' => fn ($query) => $query->withCount([
+                'products' => fn ($products) => $products->publiclyListable(),
+            ])])
+            ->withCount(['products' => fn ($query) => $query->publiclyListable()])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        return Inertia::render('Customer/Categories', [
+            'categories' => $categories,
+        ]);
+    }
+
+    public function categoryShow(Request $request, string $category): Response
+    {
+        $categoryRecord = Category::query()
+            ->where('is_active', true)
+            ->where('slug', $category)
+            ->with(['subcategories' => fn ($query) => $query->withCount([
+                'products' => fn ($products) => $products->publiclyListable(),
+            ])])
+            ->withCount(['products' => fn ($query) => $query->publiclyListable()])
+            ->firstOrFail();
+
+        $selectedSubcategory = $request->query('subcategory');
+        $products = Product::query()
+            ->publiclyListable()
+            ->where('category_id', $categoryRecord->id)
+            ->when($selectedSubcategory, function ($query, $slug) use ($categoryRecord) {
+                $query->whereHas('subcategory', fn ($subcategory) => $subcategory
+                    ->where('category_id', $categoryRecord->id)
+                    ->where('slug', $slug));
+            })
+            ->with(['location', 'images'])
+            ->latest()
+            ->paginate(12)
+            ->withQueryString()
+            ->through(fn (Product $product) => $this->toCustomerSafeProduct($product));
+
+        return Inertia::render('Customer/CategoryShow', [
+            'category' => $categoryRecord,
+            'products' => $products,
+            'selectedSubcategory' => $selectedSubcategory,
+        ]);
+    }
+
     public function dashboard(Request $request): Response
     {
         $products = Product::query()

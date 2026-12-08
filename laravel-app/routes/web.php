@@ -10,8 +10,8 @@ use Inertia\Inertia;
 // Public & Customer Routes (Fortify handles /login, /register, /forgot-password, /email/verify via sessions)
 Route::get('/', [MarketplaceController::class, 'landing'])->name('home');
 Route::get('/shop', [MarketplaceController::class, 'landing'])->name('shop');
-Route::get('/categories', fn () => Inertia::render('Customer/Categories'))->name('categories.index');
-Route::get('/categories/{category}', fn (string $category) => Inertia::render('Customer/CategoryShow', ['slug' => $category]))->name('categories.show');
+Route::get('/categories', [MarketplaceController::class, 'categories'])->name('categories.index');
+Route::get('/categories/{category}', [MarketplaceController::class, 'categoryShow'])->name('categories.show');
 Route::get('/deals', fn () => Inertia::render('Customer/Deals'))->name('deals');
 Route::get('/occasions', fn () => Inertia::render('Customer/Occasions'))->name('occasions');
 Route::get('/locations', fn () => Inertia::render('Customer/Locations'))->name('locations');
