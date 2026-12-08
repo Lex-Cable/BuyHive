@@ -10,6 +10,7 @@ use App\Models\Subcategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use Illuminate\Support\Facades\Vite;
 use Tests\TestCase;
 
 class CategoryDiscoveryTest extends TestCase
