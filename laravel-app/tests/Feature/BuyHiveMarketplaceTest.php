@@ -535,4 +535,19 @@ class BuyHiveMarketplaceTest extends TestCase
 
         return [$category, $subcategory, $location];
     }
+
+    public function test_storefront_role_boundaries_block_sellers_from_buyer_routes_and_customers_from_seller_routes(): void
+    {
+        $seller = User::factory()->seller()->create();
+        $customer = User::factory()->create(['primary_role' => 'customer']);
+
+        $this->actingAs($seller)
+            ->getJson('/api/storefront/cart')
+            ->assertForbidden();
+
+        $this->actingAs($customer)
+            ->getJson('/api/storefront/seller/dashboard')
+            ->assertForbidden();
+    }
+
 }
