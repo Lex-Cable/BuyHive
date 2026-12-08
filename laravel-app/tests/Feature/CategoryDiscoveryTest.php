@@ -16,6 +16,12 @@ class CategoryDiscoveryTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Vite::fake();
+    }
+
     public function test_category_index_lists_only_active_categories_with_public_listing_counts(): void
     {
         [$category, $subcategory, $location] = $this->catalogFixtures();
