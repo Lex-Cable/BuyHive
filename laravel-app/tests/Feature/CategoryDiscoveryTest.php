@@ -80,6 +80,47 @@ class CategoryDiscoveryTest extends TestCase
         $this->get('/categories/does-not-exist')->assertNotFound();
     }
 
+
+    public function test_product_detail_exposes_only_publicly_listable_product_data(): void
+    {
+        [$category, $subcategory, $location] = $this->catalogFixtures();
+        $product = $this->createPublicProduct($category, $subcategory, $location);
+
+        $this->get('/products/' . $product->id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Customer/ProductDetail')
+                ->where('product.id', (string) $product->id)
+                ->where('product.name', 'Inspected Smartphone')
+                ->where('product.category.slug', 'electronics')
+                ->where('product.inspection_badge', 'BuyHive Inspected Product')
+                ->missing('product.seller_profile_id')
+                ->missing('product.seller_name')
+            );
+    }
+
+    public function test_product_detail_hides_unapproved_seller_listings(): void
+    {
+        [$category, $subcategory, $location] = $this->catalogFixtures();
+        $sellerUser = User::factory()->seller()->create();
+        $seller = SellerProfile::create([
+            'user_id' => $sellerUser->id, 'seller_type' => 'individual',
+            'business_name' => 'Private Seller Identity', 'town' => 'Nairobi',
+            'verification_status' => 'pending_verification',
+        ]);
+        $product = Product::create([
+            'seller_profile_id' => $seller->id, 'category_id' => $category->id,
+            'subcategory_id' => $subcategory->id, 'location_id' => $location->id,
+            'sku' => 'BH-DETAIL-HIDDEN', 'name' => 'Hidden Direct Listing',
+            'slug' => 'hidden-direct-listing', 'description' => 'Must not be accessible.',
+            'price' => 1200, 'town' => 'Nairobi',
+            'stage_one_status' => 'approved', 'is_published' => true,
+        ]);
+
+        $this->get('/products/' . $product->id)->assertNotFound();
+        $this->get('/products/' . $product->slug)->assertNotFound();
+    }
+
     private function catalogFixtures(): array
     {
         $category = Category::create(['name' => 'Electronics', 'slug' => 'electronics', 'is_active' => true, 'sort_order' => 1]);
