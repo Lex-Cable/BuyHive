@@ -148,18 +148,25 @@ class StorefrontController extends Controller
     public function cart(Request $request): JsonResponse
     {
         $cart = $this->cartFor($request->user())->load(['items.product.images','items.variation']);
-        return response()->json(['items' => $cart->items->map(fn (CartItem $item) => [
-            'id' => (string) $item->id,
-            'productId' => (string) $item->product_id,
-            'variationId' => $item->product_variation_id ? (string) $item->product_variation_id : null,
-            'quantity' => $item->quantity,
-            'product' => $item->product ? [
-                'name' => $item->product->name,
-                'price' => (float) $item->product->price,
-                'image' => $item->product->images->first()?->storage_path,
-            ] : null,
-            'variation' => $item->variation?->label,
-        ])->values()]);
+        return response()->json(['items' => $cart->items->map(function (CartItem $item) {
+            $product = $item->product;
+            $isPublic = $product && $product->publiclyListable()->exists();
+            $imagePath = $isPublic ? $product->images->first()?->storage_path : null;
+
+            return [
+                'id' => (string) $item->id,
+                'productId' => (string) $item->product_id,
+                'variationId' => $item->product_variation_id ? (string) $item->product_variation_id : null,
+                'quantity' => $item->quantity,
+                'product' => $isPublic ? [
+                    'name' => $product->name,
+                    'price' => (float) $product->price,
+                    'image' => $imagePath ? (str_starts_with($imagePath, 'http') ? $imagePath : Storage::url($imagePath)) : null,
+                ] : null,
+                'variation' => $isPublic ? $item->variation?->label : null,
+                'variationPriceDelta' => $isPublic ? (float) ($item->variation?->price_delta ?? 0) : 0,
+            ];
+        })->values()]);
     }
 
     public function addCartItem(Request $request): JsonResponse
@@ -198,6 +205,7 @@ class StorefrontController extends Controller
     {
         $data = $request->validate(['quantity' => ['required','integer','min:1','max:50']]);
         abort_unless($cartItem->cart_id === $this->cartFor($request->user())->id,404);
+        abort_unless(Product::query()->publiclyListable()->whereKey($cartItem->product_id)->exists(), 404);
         $inventory = ProductInventory::query()->where('product_id',$cartItem->product_id)
             ->when($cartItem->product_variation_id,fn($q)=>$q->where('product_variation_id',$cartItem->product_variation_id),fn($q)=>$q->whereNull('product_variation_id'))->first();
         if (!$inventory || $data['quantity'] > $inventory->available_quantity) {
