@@ -12,6 +12,10 @@ class EnsureSellerRole
     {
         $user = $request->user();
         if (!$user || !$user->isSeller() || !$user->sellerProfile) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Seller account authentication required.'], 403);
+            }
+
             return redirect('/seller/login')->with('error', 'Seller account authentication required.');
         }
         return $next($request);
