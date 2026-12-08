@@ -7,8 +7,8 @@ use App\Models\CustomerProfile;
 use App\Models\Location;
 use App\Models\Order;
 use App\Models\PaymentTransaction;
-use App\Models\ProductInventory;
 use App\Models\Product;
+use App\Models\ProductInventory;
 use App\Models\SellerOrderItem;
 use App\Models\SellerPayoutAccount;
 use App\Models\SellerProfile;
@@ -335,6 +335,89 @@ class BuyHiveMarketplaceTest extends TestCase
         $this->assertDatabaseHas('product_inventories', ['product_id' => $product->id, 'available_quantity' => 2, 'reserved_quantity' => 0]);
     }
 
+    public function test_successful_payment_releases_reserved_inventory_once(): void
+    {
+        $fixtures = $this->paymentReconciliationFixtures();
+        $service = app(PaymentGatewayService::class);
+
+        $service->reconcileWebhook(
+            $fixtures['transaction']->transaction_reference,
+            true,
+            ['result' => 'success']
+        );
+
+        $this->assertDatabaseHas('product_inventories', [
+            'product_id' => $fixtures['product']->id,
+            'available_quantity' => 0,
+            'reserved_quantity' => 0,
+        ]);
+        $this->assertSame('verified', $fixtures['transaction']->fresh()->status);
+        $this->assertSame('paid', $fixtures['order']->fresh()->payment_status);
+
+        $service->reconcileWebhook(
+            $fixtures['transaction']->transaction_reference,
+            true,
+            ['result' => 'duplicate']
+        );
+
+        $this->assertDatabaseHas('product_inventories', [
+            'product_id' => $fixtures['product']->id,
+            'available_quantity' => 0,
+            'reserved_quantity' => 0,
+        ]);
+    }
+
+    public function test_successful_payment_rolls_back_when_inventory_is_missing(): void
+    {
+        $fixtures = $this->paymentReconciliationFixtures(2, false);
+        $service = app(PaymentGatewayService::class);
+
+        try {
+            $service->reconcileWebhook(
+                $fixtures['transaction']->transaction_reference,
+                true,
+                ['result' => 'success']
+            );
+
+            $this->fail('Expected missing inventory to prevent payment verification.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('inventory record missing', $exception->getMessage());
+        }
+
+        $this->assertSame('initiated', $fixtures['transaction']->fresh()->status);
+        $this->assertSame('pending', $fixtures['order']->fresh()->payment_status);
+        $this->assertSame('order_placed', $fixtures['order']->fresh()->status);
+        $this->assertDatabaseMissing('product_inventories', [
+            'product_id' => $fixtures['product']->id,
+        ]);
+    }
+
+    public function test_successful_payment_rolls_back_when_reserved_inventory_is_insufficient(): void
+    {
+        $fixtures = $this->paymentReconciliationFixtures(1, true);
+        $service = app(PaymentGatewayService::class);
+
+        try {
+            $service->reconcileWebhook(
+                $fixtures['transaction']->transaction_reference,
+                true,
+                ['result' => 'success']
+            );
+
+            $this->fail('Expected insufficient reserved inventory to prevent payment verification.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('insufficient reserved inventory', $exception->getMessage());
+        }
+
+        $this->assertSame('initiated', $fixtures['transaction']->fresh()->status);
+        $this->assertSame('pending', $fixtures['order']->fresh()->payment_status);
+        $this->assertDatabaseHas('product_inventories', [
+            'product_id' => $fixtures['product']->id,
+            'available_quantity' => 0,
+            'reserved_quantity' => 1,
+        ]);
+    }
+
     public function test_seller_payout_account_is_encrypted_and_cannot_be_paid_before_verification(): void
     {
         $sellerUser = User::factory()->seller()->create();
@@ -351,7 +434,7 @@ class BuyHiveMarketplaceTest extends TestCase
             'account_label' => 'Business Till',
             'account_details' => '5892014',
         ])->assertAccepted()
-          ->assertJsonPath('payout_account.is_verified', false);
+            ->assertJsonPath('payout_account.is_verified', false);
 
         $stored = DB::table('seller_payout_accounts')
             ->where('seller_profile_id', $seller->id)
@@ -363,6 +446,82 @@ class BuyHiveMarketplaceTest extends TestCase
         $this->postJson('/api/storefront/seller/payouts/request')
             ->assertUnprocessable()
             ->assertJsonValidationErrors('payout');
+    }
+
+    private function paymentReconciliationFixtures(
+        int $reservedQuantity = 2,
+        bool $createInventory = true
+    ): array {
+        $customer = User::factory()->create();
+        $sellerUser = User::factory()->seller()->create();
+
+        $seller = SellerProfile::create([
+            'user_id' => $sellerUser->id,
+            'seller_type' => 'individual',
+            'business_name' => 'Payment Reconciliation Seller',
+            'town' => 'Nairobi',
+            'verification_status' => 'approved',
+        ]);
+
+        [$category, $subcategory, $location] = $this->catalogFixtures();
+
+        $product = Product::create([
+            'seller_profile_id' => $seller->id,
+            'category_id' => $category->id,
+            'subcategory_id' => $subcategory->id,
+            'location_id' => $location->id,
+            'sku' => 'BH-PAY-RECON-1',
+            'name' => 'Payment Reconciliation Item',
+            'slug' => 'payment-reconciliation-item',
+            'description' => 'Payment reconciliation test inventory',
+            'price' => 1500,
+            'town' => 'Nairobi',
+            'stage_one_status' => 'approved',
+            'is_published' => true,
+        ]);
+
+        $order = Order::create([
+            'order_number' => 'BH-ORD-PAY-RECON',
+            'user_id' => $customer->id,
+            'customer_name' => 'Test Customer',
+            'customer_phone' => '+254700000111',
+            'customer_email' => 'payrecon@example.test',
+            'fulfilment_method' => 'delivery',
+            'subtotal' => 3000,
+            'total_amount' => 3000,
+            'payment_method' => 'mpesa',
+            'payment_status' => 'pending',
+            'status' => 'order_placed',
+        ]);
+
+        SellerOrderItem::create([
+            'order_id' => $order->id,
+            'seller_profile_id' => $seller->id,
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'unit_price' => 1500,
+            'line_total' => 3000,
+        ]);
+
+        if ($createInventory) {
+            ProductInventory::create([
+                'product_id' => $product->id,
+                'available_quantity' => 0,
+                'reserved_quantity' => $reservedQuantity,
+            ]);
+        }
+
+        $transaction = PaymentTransaction::create([
+            'order_id' => $order->id,
+            'provider' => 'mpesa',
+            'transaction_reference' => 'MPESA-PAY-RECON',
+            'amount' => 3000,
+            'currency' => 'KES',
+            'is_sandbox' => true,
+            'status' => 'initiated',
+        ]);
+
+        return compact('product', 'order', 'transaction');
     }
 
     private function catalogFixtures(): array

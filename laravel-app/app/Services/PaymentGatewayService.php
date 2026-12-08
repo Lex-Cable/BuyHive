@@ -18,13 +18,13 @@ class PaymentGatewayService
     public function initiate(Order $order, string $provider, array $meta = []): PaymentTransaction
     {
         $isSandbox = (bool) config('buyhive.sandbox_payments', true);
-        $prefix = strtoupper($provider) . ($isSandbox ? '-SBX' : '');
+        $prefix = strtoupper($provider).($isSandbox ? '-SBX' : '');
 
         return PaymentTransaction::create([
             'order_id' => $order->id,
             'provider' => $provider,
-            'transaction_reference' => $prefix . '-' . strtoupper(Str::random(8)),
-            'external_checkout_id' => 'CHK-' . Str::uuid(),
+            'transaction_reference' => $prefix.'-'.strtoupper(Str::random(8)),
+            'external_checkout_id' => 'CHK-'.Str::uuid(),
             'amount' => $order->total_amount,
             'currency' => 'KES',
             'is_sandbox' => $isSandbox,
@@ -43,7 +43,7 @@ class PaymentGatewayService
                 ->lockForUpdate()
                 ->first();
 
-            if (!$tx) {
+            if (! $tx) {
                 return null;
             }
 
@@ -70,9 +70,19 @@ class PaymentGatewayService
                         ->lockForUpdate()
                         ->first();
 
-                    if ($inventory) {
-                        $inventory->decrement('reserved_quantity', min($inventory->reserved_quantity, $item->quantity));
+                    if (! $inventory) {
+                        throw new \RuntimeException(
+                            "Cannot verify payment: inventory record missing for product {$item->product_id}."
+                        );
                     }
+
+                    if ($inventory->reserved_quantity < $item->quantity) {
+                        throw new \RuntimeException(
+                            "Cannot verify payment: insufficient reserved inventory for product {$item->product_id}."
+                        );
+                    }
+
+                    $inventory->decrement('reserved_quantity', $item->quantity);
                 }
 
                 $order->update([
@@ -112,7 +122,7 @@ class PaymentGatewayService
                 OrderStatusHistory::create([
                     'order_id' => $order->id,
                     'status' => 'payment_failed',
-                    'label' => 'Payment Failed · Stock Released',
+                    'label' => 'Payment Failed - Stock Released',
                     'note' => 'Payment was not verified. Reserved stock has been returned to available inventory.',
                 ]);
             }

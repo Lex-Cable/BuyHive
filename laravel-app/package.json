@@ -1,7 +1,10 @@
 {
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-vue": "^5.2.0",
@@ -17,5 +20,8 @@
     "reka-ui": "^2.1.0",
     "vue": "^3.5.13",
     "ziggy-js": "^2.6.3"
+  },
+  "overrides": {
+    "minimatch": "11.0.11"
   }
 }
