@@ -27,7 +27,7 @@ export const ShopCatalogPage: React.FC<{
 
   const [query, setQuery] = useState(params.get('q') || '');
   const [selectedCategorySlug, setSelectedCategorySlug] = useState(categorySlugParam || params.get('category') || '');
-  const [selectedSubSlug, setSelectedSubSlug] = useState('');
+  const [selectedSubSlug, setSelectedSubSlug] = useState(params.get('subcategory') || '');
   const [selectedCountySlug, setSelectedCountySlug] = useState(params.get('county') || '');
   const [selectedOccasionSlug, setSelectedOccasionSlug] = useState(params.get('occasion') || '');
   const [selectedBrand, setSelectedBrand] = useState('');
@@ -236,8 +236,7 @@ export const ShopCatalogPage: React.FC<{
               >
                 <div
                   onClick={() => {
-                    setSelectedCategorySlug(cat.slug);
-                    setSelectedSubSlug('');
+                    navigate(`/categories/${cat.slug}`);
                   }}
                   className="aspect-[16/9] bg-stone-100 cursor-pointer"
                 >
@@ -247,8 +246,7 @@ export const ShopCatalogPage: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedCategorySlug(cat.slug);
-                      setSelectedSubSlug('');
+                      navigate(`/categories/${cat.slug}`);
                     }}
                     className="font-display text-sm font-bold text-[#141619] hover:text-amber-800 text-left cursor-pointer"
                   >
@@ -261,8 +259,7 @@ export const ShopCatalogPage: React.FC<{
                         key={sub.id}
                         type="button"
                         onClick={() => {
-                          setSelectedCategorySlug(cat.slug);
-                          setSelectedSubSlug(sub.slug);
+                          navigate(`/categories/${cat.slug}?subcategory=${encodeURIComponent(sub.slug)}`);
                         }}
                         className="text-[11px] px-2 py-0.5 rounded border border-stone-200 text-stone-600 hover:border-amber-700 hover:text-amber-800 cursor-pointer"
                       >
