@@ -52,7 +52,7 @@ const subtotal = computed(() => items.value.reduce((sum, item) =>
 const deliveryFee = computed(() => fulfilment.value === 'delivery'
   ? (Number(selectedLocationId.value) === 47 ? 350 : 650) : 0);
 const estimatedTotal = computed(() => Math.max(0, subtotal.value - couponDiscount.value + deliveryFee.value));
-const selectedLocation = computed(() => locations.value.find((location) => location.id === Number(selectedLocationId.value)));
+const collectionHubs = computed(() => locations.value.filter((location) => location.has_collection_hub && location.collection_hub_name));
 
 async function request(path: string, method = 'GET', body?: Record<string, unknown>) {
   if (!csrfToken.value) {
@@ -154,8 +154,11 @@ async function placeOrder() {
   error.value = '';
   successMessage.value = '';
   try {
-    if (fulfilment.value === 'delivery' && !selectedLocationId.value) {
-      throw new Error('Choose a delivery county/location before placing your order.');
+    if (fulfilment.value === 'delivery' && (!selectedLocationId.value || !town.trim() || !street.trim())) {
+      throw new Error('Choose a delivery county and enter your town and street address.');
+    }
+    if (fulfilment.value === 'store_collection' && !collectionHub.value) {
+      throw new Error('Choose an available collection hub before placing your order.');
     }
     const result = await request('/api/storefront/checkout', 'POST', {
       customer_name: customer.value.name,
@@ -188,6 +191,7 @@ async function confirmSandbox(succeeded: boolean) {
   try {
     const result = await request('/api/storefront/payments/' + payment.value.id + '/sandbox-confirm', 'POST', { succeeded });
     placedOrder.value = result.order;
+    payment.value = { ...payment.value!, status: succeeded ? 'verified' : 'failed' };
     paymentResult.value = succeeded
       ? 'Sandbox payment marked successful. Your order is now awaiting seller preparation and the required inspection.'
       : 'Sandbox payment failed. The order was cancelled and reserved stock was released.';
@@ -290,8 +294,13 @@ onMounted(loadCheckout);
               <p class="text-xs text-stone-500">Estimated delivery: KSh {{ deliveryFee.toLocaleString() }}. Final delivery fee is calculated and validated by the server.</p>
             </div>
             <div v-else class="mt-5 rounded-xl bg-stone-50 p-4">
-              <p class="font-semibold">{{ collectionHub || 'Collection hub assigned after order placement' }}</p>
-              <p class="mt-1 text-sm text-stone-600">Collection is available only after payment and the required second-stage item inspection. Your collection code is not exposed before the order is cleared.</p>
+              <label class="block text-sm font-medium">Choose collection hub
+                <select v-model="collectionHub" class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5">
+                  <option value="">Choose a collection hub</option>
+                  <option v-for="hub in collectionHubs" :key="hub.id" :value="hub.collection_hub_name">{{ hub.collection_hub_name }} — {{ hub.county_name }}</option>
+                </select>
+              </label>
+              <p class="mt-2 text-sm text-stone-600">Collection is available only after payment and the required second-stage item inspection. Your collection code is not exposed before the order is cleared.</p>
             </div>
           </section>
 
