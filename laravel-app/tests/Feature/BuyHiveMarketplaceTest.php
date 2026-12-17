@@ -258,6 +258,13 @@ class BuyHiveMarketplaceTest extends TestCase
             'password' => 'SecurePass2026!',
             'role' => 'customer',
         ])->assertOk()->assertJsonPath('user.id', (string) $customer->id);
+
+        $this->postJson('/api/storefront/login', [
+            'email_or_phone' => '  PHONEBUYER@EXAMPLE.TEST  ',
+            'password' => 'SecurePass2026!',
+            'role' => 'customer',
+            'remember' => true,
+        ])->assertOk()->assertJsonPath('user.id', (string) $customer->id);
     }
 
     public function test_storefront_cart_and_orders_require_an_authenticated_session(): void
