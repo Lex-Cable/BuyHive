@@ -113,7 +113,7 @@ class StorefrontController extends Controller
         $loginIdentity = trim($data['email_or_phone']);
         $identity = User::query()
             ->where(function ($query) use ($loginIdentity) {
-                $query->where('email', strtolower($loginIdentity))
+                $query->whereRaw('LOWER(email) = ?', [strtolower($loginIdentity)])
                     ->orWhere('phone', $loginIdentity);
             })
             ->where('primary_role', $data['role'])
