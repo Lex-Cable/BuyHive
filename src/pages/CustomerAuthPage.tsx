@@ -19,7 +19,7 @@ export const CustomerAuthPage: React.FC<{ mode: 'login' | 'register' | 'forgot' 
     e.preventDefault();
     setError('');
     if (mode === 'login') {
-      const res = await loginCustomer(email, password);
+      const res = await loginCustomer(email.trim(), password, rememberMe);
       if (!res.ok) {
         setError(res.error || 'Unable to sign in.');
         return;
