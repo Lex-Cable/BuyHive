@@ -66,7 +66,7 @@ interface MarketplaceContextValue extends MarketplaceState {
   clearToast: () => void;
   notify: (text: string, tone?: 'success' | 'error' | 'info') => void;
   // Auth (Strictly Separated)
-  loginCustomer: (emailOrPhone: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginCustomer: (emailOrPhone: string, password: string, rememberMe?: boolean) => Promise<{ ok: boolean; error?: string }>;
   registerCustomer: (data: { fullName: string; email: string; phone: string; password: string }) => Promise<{ ok: boolean; error?: string }>;
   logoutCustomer: () => void;
   loginSeller: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -342,9 +342,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     );
   }, [state.products, state.sellers, catalogSource]);
 
-  const loginCustomer: MarketplaceContextValue['loginCustomer'] = async (emailOrPhone,password) => {
+  const loginCustomer: MarketplaceContextValue['loginCustomer'] = async (emailOrPhone,password,rememberMe=false) => {
     try {
-      const {user}=await loginStorefront({email_or_phone:emailOrPhone,password,role:'customer'});
+      const {user}=await loginStorefront({email_or_phone:emailOrPhone.trim(),password,role:'customer',remember:rememberMe});
       setBackendSession(true);
       const mapped=mapApiUser(user);
       if(!mapped.customerUser)return {ok:false,error:'This account is not registered as a customer.'};
