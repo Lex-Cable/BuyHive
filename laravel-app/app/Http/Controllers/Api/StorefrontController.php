@@ -107,12 +107,14 @@ class StorefrontController extends Controller
             'email_or_phone' => ['required','string','max:255'],
             'password' => ['required','string'],
             'role' => ['required','in:customer,seller'],
+            'remember' => ['sometimes','boolean'],
         ]);
 
+        $loginIdentity = trim($data['email_or_phone']);
         $identity = User::query()
-            ->where(function ($query) use ($data) {
-                $query->where('email', strtolower($data['email_or_phone']))
-                    ->orWhere('phone', $data['email_or_phone']);
+            ->where(function ($query) use ($loginIdentity) {
+                $query->where('email', strtolower($loginIdentity))
+                    ->orWhere('phone', $loginIdentity);
             })
             ->where('primary_role', $data['role'])
             ->first();
