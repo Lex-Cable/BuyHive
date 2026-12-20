@@ -19,19 +19,7 @@ import {
   StageOneInspectionStatus,
   SupportTicket,
 } from '../types/buyhive';
-import {
-  DEFAULT_MARKETPLACE_COMMISSION_PERCENT,
-  INITIAL_COUPONS,
-  INITIAL_CUSTOMER,
-  INITIAL_ORDERS,
-  INITIAL_PRODUCTS,
-  INITIAL_REVIEWS,
-  INITIAL_REWARD_TRANSACTIONS,
-  INITIAL_SELLER_MESSAGES,
-  INITIAL_SELLER_PAYOUTS,
-  INITIAL_SELLERS,
-  INITIAL_TICKETS,
-} from '../data/seedCatalog';
+import { DEFAULT_MARKETPLACE_COMMISSION_PERCENT } from '../data/seedCatalog';
 import { CATEGORIES, IMG_HERO } from '../data/categories';
 import { fetchPublicCatalog, getStorefrontSession, loginStorefront, logoutStorefront, registerStorefront, fetchStorefrontMeta, fetchApiCart, addApiCartItem, updateApiCartItem, deleteApiCartItem, fetchApiOrders, checkoutApiOrder, createApiSellerProduct, confirmApiCollection, fetchApiSellerProducts, submitApiOrderFeedback, confirmApiSandboxPayment, fetchApiWishlist, toggleApiWishlist, fetchApiAddresses, saveApiAddress, updateApiCustomerProfile, fetchApiRewards, redeemApiRewards, createApiTicket, updateApiSellerProfile, saveApiSellerPayoutAccount, markApiSellerMessageRead, updateApiSellerProduct, resubmitApiSellerProduct, markApiSellerItemReady, requestApiSellerPayout, fetchApiSellerOrders, fetchApiSellerMessages, type ApiUser, type ApiOrder } from '../lib/buyhiveApi';
 
@@ -165,17 +153,17 @@ const STORAGE_KEY = 'buyhive_marketplace_v1';
 const defaultState = (): MarketplaceState => ({
   customerUser: null,
   sellerUser: null,
-  sellers: INITIAL_SELLERS,
-  products: INITIAL_PRODUCTS,
-  reviews: INITIAL_REVIEWS,
+  sellers: [],
+  products: [],
+  reviews: [],
   cart: [],
-  orders: INITIAL_ORDERS,
-  coupons: INITIAL_COUPONS,
-  rewardTransactions: INITIAL_REWARD_TRANSACTIONS,
+  orders: [],
+  coupons: [],
+  rewardTransactions: [],
   feedbacks: [],
-  tickets: INITIAL_TICKETS,
-  sellerMessages: INITIAL_SELLER_MESSAGES,
-  sellerPayouts: INITIAL_SELLER_PAYOUTS,
+  tickets: [],
+  sellerMessages: [],
+  sellerPayouts: [],
   commissionConfigPercent: DEFAULT_MARKETPLACE_COMMISSION_PERCENT,
 });
 
@@ -230,22 +218,12 @@ const mapApiOrder = (order: ApiOrder, customer?: CustomerUser | null): Order => 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
 export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<MarketplaceState>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        return { ...defaultState(), ...JSON.parse(saved), customerUser: null, sellerUser: null };
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return defaultState();
-  });
+  const [state, setState] = useState<MarketplaceState>(() => defaultState());
 
   const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname || '/');
   const [currentSearch, setCurrentSearch] = useState<string>(() => window.location.search || '');
   const [toastMessage, setToastMessage] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
-  const [catalogSource, setCatalogSource] = useState<'demo' | 'api'>('demo');
+  const [catalogSource, setCatalogSource] = useState<'demo' | 'api'>('api');
   const [backendSession, setBackendSession] = useState(false);
 
   useEffect(() => {
@@ -282,15 +260,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     fetchPublicCatalog()
       .then((products) => {
         if (cancelled) return;
-        // Keep the populated preview catalogue visible in local development
-        // until the Laravel database has its first approved public listings.
-        if (products.length === 0 && import.meta.env.DEV) return;
+        // Laravel is the sole source of product listings, including in development.
         setState((previous) => ({ ...previous, products }));
         setCatalogSource('api');
       })
       .catch((error: unknown) => {
         if (import.meta.env.DEV) {
-          console.info('BuyHive API is not available; keeping the local preview catalogue.', error);
+          console.info('BuyHive API is not available; the catalogue remains empty until Laravel responds.', error);
         }
       });
 
