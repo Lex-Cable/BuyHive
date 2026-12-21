@@ -24,12 +24,11 @@ export const CartPage: React.FC = () => {
     customerUser,
     updateCartQuantity,
     removeFromCart,
-    validateCouponServerSide,
     navigate,
   } = useMarketplace();
 
   const [couponInput, setCouponInput] = useState('');
-  const [couponStatus, setCouponStatus] = useState<{ valid: boolean; discount: number; msg: string } | null>(null);
+  const [couponStatus, setCouponStatus] = useState<string | null>(null);
 
   const enrichedItems = cart
     .map((ci) => {
@@ -46,12 +45,13 @@ export const CartPage: React.FC = () => {
   const estDelivery = subtotal > 0 ? 350 : 0;
 
   const handleApplyCoupon = () => {
-    const res = validateCouponServerSide(couponInput, subtotal);
-    setCouponStatus({
-      valid: res.valid,
-      discount: res.discount,
-      msg: res.valid ? `Applied ${res.coupon?.code}: -${formatKSh(res.discount)}` : res.reason || 'Invalid coupon.',
-    });
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponStatus('Enter a coupon code to submit it for server validation.');
+      return;
+    }
+    setCouponInput(code);
+    setCouponStatus('Coupon code will be checked by BuyHive during checkout. No discount is applied until the server confirms eligibility.');
   };
 
   return (
@@ -149,7 +149,7 @@ export const CartPage: React.FC = () => {
                 </div>
                 {couponStatus && (
                   <p className={`text-xs ${couponStatus.valid ? 'text-emerald-700' : 'text-red-600'}`}>
-                    {couponStatus.msg}
+                    {couponStatus}
                   </p>
                 )}
               </div>
@@ -159,7 +159,7 @@ export const CartPage: React.FC = () => {
                   <span className="text-stone-600">Products Subtotal</span>
                   <span className="font-mono tabular-nums">{formatKSh(subtotal)}</span>
                 </div>
-                {couponStatus?.valid && (
+                {false && couponStatus && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Coupon Deduction</span>
                     <span className="font-mono tabular-nums">-{formatKSh(couponStatus.discount)}</span>
@@ -172,7 +172,7 @@ export const CartPage: React.FC = () => {
                 <div className="flex justify-between font-bold text-base pt-3 border-t border-stone-200">
                   <span>Estimated Total</span>
                   <span className="font-mono tabular-nums">
-                    {formatKSh(Math.max(0, subtotal - (couponStatus?.valid ? couponStatus.discount : 0) + estDelivery))}
+                    {formatKSh(subtotal + estDelivery)}
                   </span>
                 </div>
               </div>
@@ -182,7 +182,7 @@ export const CartPage: React.FC = () => {
                 onClick={() =>
                   navigate(
                     customerUser
-                      ? `/checkout${couponStatus?.valid ? `?coupon=${encodeURIComponent(couponInput.trim().toUpperCase())}` : ''}`
+                      ? `/checkout${couponInput.trim() ? `?coupon=${encodeURIComponent(couponInput.trim().toUpperCase())}` : ''}`
                       : '/login'
                   )
                 }
@@ -204,7 +204,6 @@ export const CheckoutPage: React.FC = () => {
     customerUser,
     cart,
     publicProducts,
-    validateCouponServerSide,
     placeCheckoutOrder,
     navigate,
   } = useMarketplace();
@@ -250,9 +249,8 @@ export const CheckoutPage: React.FC = () => {
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
   const subtotal = items.reduce((s, x) => s + x.lineTotal, 0);
-  const couponCheck = couponCode ? validateCouponServerSide(couponCode, subtotal) : { valid: false, discount: 0 };
   const deliveryFee = fulfilmentMethod === 'delivery' ? (countySlug === 'nairobi' ? 350 : 650) : 0;
-  const totalPayable = Math.max(0, subtotal - (couponCheck.valid ? couponCheck.discount : 0) + deliveryFee);
+  const totalPayable = subtotal + deliveryFee;
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,7 +267,7 @@ export const CheckoutPage: React.FC = () => {
       deliveryAddress: fulfilmentMethod === 'delivery' ? { countySlug, town, street } : undefined,
       collectionPoint: fulfilmentMethod === 'store_collection' ? collectionPoint : undefined,
       orderNotes,
-      couponCode: couponCheck.valid ? couponCode : undefined,
+      couponCode: couponCode.trim() || undefined,
       paymentMethod,
       mpesaPhone,
     });
@@ -476,7 +474,7 @@ export const CheckoutPage: React.FC = () => {
                 <span className="font-mono tabular-nums">{deliveryFee === 0 ? 'Free (Hub Pickup)' : formatKSh(deliveryFee)}</span>
               </div>
               <div className="flex justify-between text-base font-bold pt-3 border-t border-stone-200">
-                <span>Final Payable (Server-Validated)</span>
+                <span>Estimated Total (finalised by server)</span>
                 <span className="font-mono tabular-nums">{formatKSh(totalPayable)}</span>
               </div>
             </div>
@@ -486,7 +484,7 @@ export const CheckoutPage: React.FC = () => {
               disabled={items.length === 0}
               className="w-full py-3.5 rounded-lg bg-[#141619] hover:bg-stone-800 text-white text-sm font-semibold cursor-pointer"
             >
-              Create Order · {formatKSh(totalPayable)} (Sandbox)
+              Create Order · {formatKSh(totalPayable)} (estimate)
             </button>
 
             <div className="flex items-center gap-2 text-xs text-stone-500">
