@@ -150,9 +150,7 @@ export const CartPage: React.FC = () => {
                   </button>
                 </div>
                 {couponStatus && (
-                  <p className={`text-xs ${couponStatus.valid ? 'text-emerald-700' : 'text-red-600'}`}>
-                    {couponStatus}
-                  </p>
+                  <p className="text-xs text-stone-600">{couponStatus}</p>
                 )}
               </div>
 
