@@ -535,9 +535,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
-  const confirmSandboxPayment: MarketplaceContextValue['confirmSandboxPayment'] = async (orderId,succeeded=true) => {
-    const order=state.orders.find((item)=>item.id===orderId);
-    if(!order?.paymentTransactionId)return {ok:false,error:'No sandbox payment transaction is attached to this order.'};
+  const confirmSandboxPayment: MarketplaceContextValue['confirmSandboxPayment'] = async (orderId, succeeded = true) => {
+    if (!backendSession || !state.customerUser) return { ok: false, error: 'Customer authentication required.' };
+    const order = state.orders.find((item) => item.id === orderId && item.customerId === state.customerUser?.id);
+    if (!order?.paymentTransactionId) return { ok: false, error: 'Order not found or no sandbox payment transaction is attached.' };
     try{
       const response=await confirmApiSandboxPayment(order.paymentTransactionId,succeeded);
       const updated=mapApiOrder(response.order,state.customerUser);
@@ -605,7 +606,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const updateCustomerProfile: MarketplaceContextValue['updateCustomerProfile'] = (data) => {
-    if(!backendSession) { notify('Please sign in to update your profile.','info'); return; }
+    if (!backendSession || !state.customerUser) { notify('Please sign in to your customer account to update your profile.', 'info'); return; }
     void updateApiCustomerProfile({name:data.fullName,phone:data.phone}).then(({data:user})=>{
       setState((previous)=>({...previous,customerUser:previous.customerUser?{...previous.customerUser,fullName:user.name,phone:user.phone}:null}));
       notify('Profile updated.','success');
@@ -613,7 +614,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const createSupportTicket: MarketplaceContextValue['createSupportTicket'] = (data) => {
-    if(!backendSession) { notify('Please sign in to submit a support ticket.','info'); return; }
+    const roleMatchesSession = data.userRole === 'customer' ? Boolean(state.customerUser) : Boolean(state.sellerUser);
+    if (!backendSession || !roleMatchesSession) {
+      notify(`Please sign in to your ${data.userRole} account to submit this support ticket.`, 'info');
+      return;
+    }
     void createApiTicket({category:data.category,subject:data.subject,order_number:data.orderNumber,message:data.message}).then(({data:t})=>{
       const ticket:SupportTicket={id:String(t.id),ticketNumber:t.ticket_number,userRole:t.user_role,userId:String(t.user_id),category:t.category,subject:t.subject,orderNumber:t.order_number??undefined,message:t.message,status:t.status,createdAt:t.created_at?.slice(0,10)??'',replies:[]};
       setState((previous)=>({...previous,tickets:[ticket,...previous.tickets]}));
