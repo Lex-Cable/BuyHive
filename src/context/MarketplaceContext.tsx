@@ -79,12 +79,6 @@ interface MarketplaceContextValue extends MarketplaceState {
   addToCart: (productId: string, variationId?: string, quantity?: number) => void;
   updateCartQuantity: (cartItemId: string, quantity: number) => void;
   removeFromCart: (cartItemId: string) => void;
-  validateCouponServerSide: (code: string, subtotal: number) => {
-    valid: boolean;
-    discount: number;
-    coupon?: Coupon;
-    reason?: string;
-  };
   placeCheckoutOrder: (payload: {
     customerName: string;
     customerPhone: string;
@@ -99,7 +93,6 @@ interface MarketplaceContextValue extends MarketplaceState {
   }) => Promise<{ ok: boolean; order?: Order; error?: string }>;
   confirmStoreCollectionWithCode: (orderId: string, code: string) => Promise<{ ok: boolean; error?: string }>;
   confirmSandboxPayment: (orderId: string, succeeded?: boolean) => Promise<{ok:boolean;error?:string}>;
-  advanceOrderFulfilmentStage: (orderId: string, simulateStage2Failure?: boolean) => void;
   submitOrderFeedback: (feedback: Omit<CustomerFeedback, 'id' | 'customerId' | 'createdAt'>) => Promise<{ ok: boolean; error?: string }>;
   redeemRewardPoints: (points: number) => { ok: boolean; couponCode?: string; error?: string };
   addCustomerAddress: (addr: { label: string; countySlug: string; town: string; street: string }) => void;
@@ -145,10 +138,7 @@ interface MarketplaceContextValue extends MarketplaceState {
     payoutAccountLabel: string;
   }) => void;
   requestSellerPayout: () => { ok: boolean; error?: string };
-  resetDemoState: () => void;
 }
-
-const STORAGE_KEY = 'buyhive_marketplace_v1';
 
 const defaultState = (): MarketplaceState => ({
   customerUser: null,
@@ -225,14 +215,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [toastMessage, setToastMessage] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const [catalogSource, setCatalogSource] = useState<'demo' | 'api'>('api');
   const [backendSession, setBackendSession] = useState(false);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, customerUser: null, sellerUser: null }));
-    } catch {
-      // ignore quota errors
-    }
-  }, [state]);
 
   useEffect(() => {
     let cancelled = false;
@@ -512,45 +494,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const validateCouponServerSide = (code: string, subtotal: number) => {
-    if (backendSession) return {valid:true,discount:0,reason:'The server validates coupon eligibility and calculates the final discount during checkout.'};
-    const clean = code.trim().toUpperCase();
-    if (!clean) return { valid: false, discount: 0, reason: 'Enter a coupon code.' };
-    const coupon = state.coupons.find((c) => c.code.toUpperCase() === clean);
-    if (!coupon) return { valid: false, discount: 0, reason: 'Coupon code not found.' };
-    if (coupon.status !== 'active') return { valid: false, discount: 0, reason: `Coupon is ${coupon.status}.` };
-    if (new Date(coupon.expiresAt) < new Date('2026-11-23')) {
-      return { valid: false, discount: 0, reason: 'This coupon has expired.' };
-    }
-    if (subtotal < coupon.minOrderAmount) {
-      return {
-        valid: false,
-        discount: 0,
-        reason: `Minimum order of ${formatKSh(coupon.minOrderAmount)} required.`,
-      };
-    }
-    if (coupon.categorySlug) {
-      const cat = CATEGORIES.find((ct) => ct.slug === coupon.categorySlug);
-      const hasEligibleItem = state.cart.some((ci) => {
-        const prod = publicProducts.find((p) => p.id === ci.productId);
-        return prod?.categoryId === cat?.id;
-      });
-      if (!hasEligibleItem) {
-        return {
-          valid: false,
-          discount: 0,
-          reason: `Requires at least one item from ${cat?.name ?? 'eligible category'}.`,
-        };
-      }
-    }
-    const discount =
-      coupon.discountType === 'percentage'
-        ? Math.round((subtotal * coupon.discountValue) / 100)
-        : Math.min(subtotal, coupon.discountValue);
-
-    return { valid: true, discount, coupon };
-  };
-
   const placeCheckoutOrder: MarketplaceContextValue['placeCheckoutOrder'] = async (payload) => {
     if (!backendSession || !state.customerUser) {
       return { ok: false, error: 'Please sign in to the live BuyHive marketplace before placing an order. No order has been created.' };
@@ -602,87 +545,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       notify(succeeded?'Sandbox payment confirmed. No real funds were transferred.':'Sandbox payment marked failed. Reserved stock has been released.','success');
       return {ok:true};
     }catch(error){return {ok:false,error:error instanceof Error?error.message:'Sandbox payment confirmation failed.'};}
-  };
-
-  const advanceOrderFulfilmentStage = (orderId: string, simulateStage2Failure = false) => {
-    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    setState((prev) => ({
-      ...prev,
-      orders: prev.orders.map((o) => {
-        if (o.id !== orderId) return o;
-        let nextStatus: OrderStatus = o.status;
-        let note = '';
-        let label = '';
-        let deliveryConfirmed = o.deliveryConfirmed;
-        let updatedSellerItems = o.sellerItems;
-
-        if (o.status === 'seller_notified' || o.status === 'seller_preparing') {
-          nextStatus = 'product_collected';
-          label = 'Product Collected by Field Agent';
-          note = 'BuyHive field agent collected product from seller and logged handover.';
-          updatedSellerItems = o.sellerItems.map((si) => ({
-            ...si,
-            collectionStatus: 'collected_by_agent',
-            stageTwoStatus: 'collected_by_agent',
-            fieldAgentRef: 'FA-NBO-09',
-          }));
-        } else if (o.status === 'product_collected') {
-          nextStatus = 'under_inspection';
-          label = 'Under Stage-2 Pre-Dispatch Inspection';
-          note = 'Inspection team checking condition, quantity, and match with Stage-1 approval.';
-          updatedSellerItems = o.sellerItems.map((si) => ({
-            ...si,
-            stageTwoStatus: 'under_pre_dispatch_inspection',
-          }));
-        } else if (o.status === 'under_inspection') {
-          if (simulateStage2Failure) {
-            nextStatus = 'seller_preparing';
-            label = 'Stage-2 Inspection Held (Replacement Requested)';
-            note = 'Item failed Stage-2 inspection. Held at bay; seller notified to supply compliant replacement.';
-            updatedSellerItems = o.sellerItems.map((si) => ({
-              ...si,
-              stageTwoStatus: 'failed_held',
-            }));
-          } else {
-            nextStatus = o.fulfilmentMethod === 'store_collection' ? 'ready_for_collection' : 'out_for_delivery';
-            label =
-              o.fulfilmentMethod === 'store_collection'
-                ? 'Inspection Passed · Ready for Collection'
-                : 'Inspection Passed · Out for Delivery';
-            note =
-              o.fulfilmentMethod === 'store_collection'
-                ? `Stage-2 inspection passed. Available at ${o.collectionPoint}. Present code ${o.collectionCode}.`
-                : 'Stage-2 inspection passed and sealed. Dispatched with BuyHive courier.';
-            updatedSellerItems = o.sellerItems.map((si) => ({
-              ...si,
-              stageTwoStatus: 'passed',
-            }));
-          }
-        } else if (o.status === 'out_for_delivery') {
-          nextStatus = 'delivered';
-          label = 'Delivered & Confirmed';
-          note = 'Customer delivery confirmed. Feedback eligibility unlocked and seller earnings cleared.';
-          deliveryConfirmed = true;
-          updatedSellerItems = o.sellerItems.map((si) => ({
-            ...si,
-            earningsStatus: 'available',
-          }));
-        } else if (o.status === 'delivered' || o.status === 'collected') {
-          nextStatus = 'completed';
-          label = 'Order Completed';
-          note = 'Order lifecycle finalized.';
-        }
-
-        if (nextStatus === o.status && !simulateStage2Failure) return o;
-        return {
-          ...o,
-          status: nextStatus,
-          deliveryConfirmed,
-          sellerItems: updatedSellerItems,
-          statusHistory: [...o.statusHistory, { status: nextStatus, label, timestamp: nowStr, note }],
-        };
-      }),
-    }));
   };
 
   const submitOrderFeedback: MarketplaceContextValue['submitOrderFeedback'] = async (feedback) => {
@@ -761,110 +623,56 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Seller Actions
   const createSellerProduct: MarketplaceContextValue['createSellerProduct'] = async (payload) => {
-    if (!state.sellerUser) return { ok: false, error: 'Seller authentication required.' };
+    if (!backendSession || !state.sellerUser) {
+      return { ok: false, error: 'Please sign in to your live seller account before submitting a product. No product has been saved.' };
+    }
     if (!payload.name.trim() || payload.price <= 0) {
       return { ok: false, error: 'Product name and valid selling price are required.' };
     }
-    if(backendSession){
-      try{
-        const meta=await fetchStorefrontMeta();
-        const category=CATEGORIES.find((item)=>item.id===payload.categoryId);
-        const subcategory=category?.subcategories.find((item)=>item.id===payload.subcategoryId);
-        const categoryRecord=meta.categories.find((item)=>item.slug===category?.slug);
-        const subcategoryRecord=categoryRecord?.subcategories?.find((item:any)=>item.slug===subcategory?.slug);
-        const location=meta.locations.find((item)=>item.slug===payload.countySlug);
-        if(!categoryRecord||!subcategoryRecord||!location)return {ok:false,error:'Choose a valid category, subcategory and county.'};
-        const response=await createApiSellerProduct({
-          name:payload.name,category_id:categoryRecord.id,subcategory_id:subcategoryRecord.id,location_id:location.id,
-          brand:payload.brand,description:payload.description,specifications:payload.specifications,condition:payload.condition,
-          price:payload.price,stock:payload.stock,town:payload.town,delivery_available:payload.deliveryAvailable,
-          collection_available:payload.collectionAvailable,warranty_info:payload.warrantyInfo,images:payload.images,
-          variations:payload.variations.map((v)=>({label:v.label,size:v.size,colour:v.colour,model:v.model,price_delta:v.priceDelta,stock:v.stock})),
-          save_as_draft:payload.saveAsDraft??false,
-        });
-        const record=response.data;
-        const product:Product={id:record.id,sku:record.sku,sellerId:state.sellerUser.id,name:payload.name,slug:payload.name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),
-          categoryId:payload.categoryId,subcategoryId:payload.subcategoryId,brand:payload.brand,description:payload.description,specifications:payload.specifications,
-          condition:payload.condition,images:record.images?.map((path:string)=>path.startsWith('http')?path:`/storage/${path}`)??[],price:payload.price,stock:record.stock,
-          countySlug:payload.countySlug,town:payload.town,deliveryAvailable:payload.deliveryAvailable,collectionAvailable:payload.collectionAvailable,
-          warrantyInfo:payload.warrantyInfo,variations:payload.variations.map((v,index)=>({id:`local-${index}`,...v})),occasionSlugs:[],
-          stageOneStatus:record.stage_one_status,isPublished:record.is_published,isPaused:record.is_paused,viewsCount:0,salesCount:0,
-          ratingAverage:0,ratingCount:0,createdAt:new Date().toISOString().slice(0,10),inspectionHistory:[]};
-        setState((previous)=>({...previous,products:[product,...previous.products]}));
-        notify(payload.saveAsDraft?'Product saved as draft.':'Product submitted for Stage-1 inspection.','success');
-        return {ok:true,product};
-      }catch(error){return {ok:false,error:error instanceof Error?error.message:'Unable to create product.'};}
+    try {
+      const meta = await fetchStorefrontMeta();
+      const category = CATEGORIES.find((item) => item.id === payload.categoryId);
+      const subcategory = category?.subcategories.find((item) => item.id === payload.subcategoryId);
+      const categoryRecord = meta.categories.find((item) => item.slug === category?.slug);
+      const subcategoryRecord = categoryRecord?.subcategories?.find((item: any) => item.slug === subcategory?.slug);
+      const location = meta.locations.find((item) => item.slug === payload.countySlug);
+      if (!categoryRecord || !subcategoryRecord || !location) {
+        return { ok: false, error: 'Choose a valid category, subcategory and county.' };
+      }
+      const response = await createApiSellerProduct({
+        name: payload.name.trim(), category_id: categoryRecord.id, subcategory_id: subcategoryRecord.id,
+        location_id: location.id, brand: payload.brand, description: payload.description,
+        specifications: payload.specifications, condition: payload.condition, price: payload.price,
+        stock: payload.stock, town: payload.town, delivery_available: payload.deliveryAvailable,
+        collection_available: payload.collectionAvailable, warranty_info: payload.warrantyInfo,
+        images: payload.images,
+        variations: payload.variations.map((variation) => ({
+          label: variation.label, size: variation.size, colour: variation.colour,
+          model: variation.model, price_delta: variation.priceDelta, stock: variation.stock,
+        })),
+        save_as_draft: payload.saveAsDraft ?? false,
+      });
+      const record = response.data;
+      const product: Product = {
+        id: String(record.id), sku: record.sku, sellerId: state.sellerUser.id,
+        name: payload.name.trim(), slug: payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        categoryId: payload.categoryId, subcategoryId: payload.subcategoryId, brand: payload.brand,
+        description: payload.description, specifications: payload.specifications, condition: payload.condition,
+        images: record.images?.map((imagePath: string) => imagePath.startsWith('http') ? imagePath : `/storage/${imagePath}`) ?? [],
+        price: payload.price, stock: record.stock, countySlug: payload.countySlug, town: payload.town,
+        deliveryAvailable: payload.deliveryAvailable, collectionAvailable: payload.collectionAvailable,
+        warrantyInfo: payload.warrantyInfo,
+        variations: payload.variations.map((variation, index) => ({ id: `server-${record.id}-${index}`, ...variation })),
+        occasionSlugs: [], stageOneStatus: record.stage_one_status, isPublished: record.is_published,
+        isPaused: record.is_paused, viewsCount: 0, salesCount: 0, ratingAverage: 0, ratingCount: 0,
+        createdAt: new Date().toISOString().slice(0, 10), inspectionHistory: [],
+      };
+      setState((previous) => ({ ...previous, products: [product, ...previous.products] }));
+      notify(payload.saveAsDraft ? 'Product saved as draft.' : 'Product submitted for Stage-1 inspection.', 'success');
+      return { ok: true, product };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Unable to create product.' };
     }
-    const status: StageOneInspectionStatus = payload.saveAsDraft ? 'draft' : 'pending_inspection';
-    const newProd: Product = {
-      id: `prod-${Date.now()}`,
-      sku: `BH-SLR-${Math.floor(100 + Math.random() * 899)}`,
-      sellerId: state.sellerUser.id,
-      name: payload.name.trim(),
-      slug: payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      categoryId: payload.categoryId,
-      subcategoryId: payload.subcategoryId,
-      brand: payload.brand.trim() || state.sellerUser.businessName,
-      description: payload.description.trim(),
-      specifications: payload.specifications,
-      condition: payload.condition,
-      images: payload.images.length > 0 ? payload.images : [IMG_HERO],
-      price: payload.price,
-      stock: payload.stock,
-      countySlug: payload.countySlug,
-      town: payload.town,
-      deliveryAvailable: payload.deliveryAvailable,
-      collectionAvailable: payload.collectionAvailable,
-      warrantyInfo: payload.warrantyInfo,
-      variations: payload.variations.map((v, idx) => ({ id: `var-${Date.now()}-${idx}`, ...v })),
-      occasionSlugs: [],
-      stageOneStatus: status,
-      isPublished: false, // NEVER bypasses Stage-1 Inspection & Seller Verification!
-      viewsCount: 0,
-      salesCount: 0,
-      ratingAverage: 0,
-      ratingCount: 0,
-      createdAt: new Date().toISOString().slice(0, 10),
-      inspectionHistory: payload.saveAsDraft
-        ? []
-        : [
-            {
-              id: `insp-${Date.now()}`,
-              stage: 1,
-              productId: '',
-              inspectorRef: 'AWAITING-ASSIGNMENT',
-              inspectedAt: new Date().toISOString(),
-              outcome: 'correction_required',
-              findings: 'Queued for Stage-1 pre-listing physical inspection by BuyHive inspection team.',
-              checklist: [],
-            },
-          ],
-    };
-    setState((prev) => ({
-      ...prev,
-      products: [newProd, ...prev.products],
-      sellerMessages: payload.saveAsDraft
-        ? prev.sellerMessages
-        : [
-            {
-              id: `smsg-${Date.now()}`,
-              sellerId: state.sellerUser!.id,
-              type: 'inspection',
-              title: `Stage-1 Inspection Queued: ${newProd.name}`,
-              body: `Your listing ${newProd.sku} has been logged for Stage-1 physical inspection. It cannot go live until approved.`,
-              isRead: false,
-              createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-            },
-            ...prev.sellerMessages,
-          ],
-    }));
-    notify(
-      payload.saveAsDraft
-        ? 'Product saved as Draft.'
-        : 'Product submitted for Stage-1 Pre-Listing Inspection.',
-      'success'
-    );
-    return { ok: true, product: newProd };
   };
 
   const updateSellerProductStock = (productId: string, stock: number) => {
@@ -925,12 +733,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return {ok:true};
   };
 
-  const resetDemoState = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setState(defaultState());
-    notify('Marketplace data restored to clean initial state.', 'info');
-  };
-
   return (
     <MarketplaceContext.Provider
       value={{
@@ -953,11 +755,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addToCart,
         updateCartQuantity,
         removeFromCart,
-        validateCouponServerSide,
         placeCheckoutOrder,
         confirmStoreCollectionWithCode,
         confirmSandboxPayment,
-        advanceOrderFulfilmentStage,
         submitOrderFeedback,
         redeemRewardPoints,
         addCustomerAddress,
@@ -971,7 +771,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         markSellerMessageRead,
         updateSellerSettings,
         requestSellerPayout,
-        resetDemoState,
       }}
     >
       {children}
