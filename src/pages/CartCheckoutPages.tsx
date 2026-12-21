@@ -457,11 +457,8 @@ export const CheckoutPage: React.FC = () => {
                 <span className="text-stone-600">Subtotal</span>
                 <span className="font-mono tabular-nums">{formatKSh(subtotal)}</span>
               </div>
-              {couponCheck.valid && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Coupon ({couponCode})</span>
-                  <span className="font-mono tabular-nums">-{formatKSh(couponCheck.discount)}</span>
-                </div>
+              {couponCode.trim() && (
+                <p className="text-xs text-stone-600">Coupon eligibility and any discount will be confirmed by BuyHive when you submit this order.</p>
               )}
               <div className="flex justify-between">
                 <span className="text-stone-600">Delivery / Hub Logistics</span>
