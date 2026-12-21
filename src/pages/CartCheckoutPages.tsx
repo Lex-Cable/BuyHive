@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  AlertCircle,
+  Clock3,
   CreditCard,
   Lock,
   MapPin,
@@ -159,12 +161,6 @@ export const CartPage: React.FC = () => {
                   <span className="text-stone-600">Products Subtotal</span>
                   <span className="font-mono tabular-nums">{formatKSh(subtotal)}</span>
                 </div>
-                {false && couponStatus && (
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Coupon Deduction</span>
-                    <span className="font-mono tabular-nums">-{formatKSh(couponStatus.discount)}</span>
-                  </div>
-                )}
                 <div className="flex justify-between">
                   <span className="text-stone-600">Estimated Delivery (Nairobi)</span>
                   <span className="font-mono tabular-nums">{formatKSh(estDelivery)}</span>
@@ -533,9 +529,15 @@ export const OrderConfirmationPage: React.FC<{ orderId: string }> = ({ orderId }
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-10 space-y-6">
         <div className="bg-white border border-stone-200 rounded-2xl p-7 sm:p-9 space-y-6">
           <div className="flex items-start gap-3">
-            <CheckCircle2 className="w-7 h-7 text-emerald-700 shrink-0 mt-0.5" />
+            {order.paymentStatus === 'failed' ? (
+              <AlertCircle className="w-7 h-7 text-red-700 shrink-0 mt-0.5" />
+            ) : order.paymentStatus === 'pending' || order.paymentStatus === 'refund_processing' ? (
+              <Clock3 className="w-7 h-7 text-amber-700 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-7 h-7 text-emerald-700 shrink-0 mt-0.5" />
+            )}
             <div>
-              <p className="text-xs font-semibold text-amber-700">{order.paymentStatus === 'pending' ? 'Order Created · Payment Pending' : 'Order Created · Sandbox Payment'}</p>
+              <p className="text-xs font-semibold text-amber-700">{order.paymentStatus === 'pending' ? 'Order Created - Payment Pending' : order.paymentStatus === 'paid_sandbox' ? 'Order Created - Sandbox Payment' : order.paymentStatus === 'failed' ? 'Order Created - Payment Failed' : order.paymentStatus === 'refund_processing' ? 'Order Created - Refund Processing' : order.paymentStatus === 'refunded' ? 'Order Created - Refunded' : 'Order Created'}</p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1">Thank you! Order {order.orderNumber}</h1>
               <p className="text-sm text-stone-600 mt-1">
                 Payment reference <span className="font-mono text-[#141619]">{order.paymentReference}</span>. {order.paymentStatus === 'pending' ? 'No payment has been confirmed and no funds have been charged. Seller fulfilment remains on hold.' : 'This is a sandbox transaction only; no real funds were transferred.'}
