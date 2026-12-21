@@ -256,7 +256,7 @@ export interface Order {
   deliveryConfirmed: boolean;
   orderNotes?: string;
   paymentMethod: PaymentMethodId;
-  paymentStatus: 'pending' | 'paid_sandbox' | 'failed' | 'refunded';
+  paymentStatus: 'pending' | 'paid_sandbox' | 'failed' | 'refund_processing' | 'refunded';
   paymentReference: string;
   paymentTransactionId?: string;
   subtotal: number;
