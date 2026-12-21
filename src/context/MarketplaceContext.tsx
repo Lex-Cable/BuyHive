@@ -552,240 +552,44 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const placeCheckoutOrder: MarketplaceContextValue['placeCheckoutOrder'] = async (payload) => {
-    if (!state.customerUser) {
-      return { ok: false, error: 'Customer authentication required.' };
+    if (!backendSession || !state.customerUser) {
+      return { ok: false, error: 'Please sign in to the live BuyHive marketplace before placing an order. No order has been created.' };
     }
-    if (state.cart.length === 0) return {ok:false,error:'Your cart is empty.'};
-    if(backendSession){
-      try{
-        const meta=await fetchStorefrontMeta();
-        const location=payload.fulfilmentMethod==='delivery'?meta.locations.find((item)=>item.slug===payload.deliveryAddress?.countySlug):undefined;
-        if(payload.fulfilmentMethod==='delivery'&&!location)return {ok:false,error:'Please choose a valid delivery county.'};
-        const response=await checkoutApiOrder({
-          customer_name:payload.customerName,customer_phone:payload.customerPhone,customer_email:payload.customerEmail,
-          fulfilment_method:payload.fulfilmentMethod,delivery_location_id:location?.id,delivery_town:payload.deliveryAddress?.town,
-          delivery_street:payload.deliveryAddress?.street,collection_hub_name:payload.collectionPoint,order_notes:payload.orderNotes,
-          coupon_code:payload.couponCode,payment_method:payload.paymentMethod,
-        });
-        const order={...mapApiOrder(response.order,state.customerUser),paymentTransactionId:String(response.payment.id)};
-        setState((previous)=>({...previous,orders:[order,...previous.orders],cart:[]}));
-        notify(response.payment.message,'info');
-        return {ok:true,order};
-      }catch(error){return {ok:false,error:error instanceof Error?error.message:'Checkout could not be completed.'};}
-    }
-
-    // Backend-authoritative calculation (never trust frontend amounts)
-    let subtotal = 0;
-    const sellerItems: SellerOrderItem[] = [];
-    const orderNumber = `BH-ORD-${Math.floor(8400 + Math.random() * 1500)}`;
-    const orderId = `ord-${Date.now()}`;
-    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    const prepDeadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
-
-    for (const item of state.cart) {
-      const prod = publicProducts.find((p) => p.id === item.productId);
-      if (!prod) {
-        return { ok: false, error: 'One or more products are no longer available.' };
-      }
-      const variation = prod.variations.find((v) => v.id === item.variationId) ?? prod.variations[0];
-      const availableStock = variation ? variation.stock : prod.stock;
-      if (item.quantity > availableStock) {
-        return { ok: false, error: `Insufficient stock for ${prod.name}.` };
-      }
-
-      const unitPrice = prod.price + (variation?.priceDelta ?? 0);
-      const lineTotal = unitPrice * item.quantity;
-      subtotal += lineTotal;
-
-      const seller = state.sellers.find((s) => s.id === prod.sellerId);
-      const commRate = seller?.commissionRatePercent ?? state.commissionConfigPercent;
-      const commissionAmount = Math.round((lineTotal * commRate) / 100);
-      const netSellerProceeds = lineTotal - commissionAmount;
-
-      sellerItems.push({
-        id: `soi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        orderId,
-        orderNumber,
-        sellerId: prod.sellerId,
-        productId: prod.id,
-        productName: prod.name,
-        productImage: prod.images[0] || IMG_HERO,
-        variationLabel: variation?.label,
-        quantity: item.quantity,
-        unitPrice,
-        lineTotal,
-        commissionRatePercent: commRate,
-        commissionAmount,
-        netSellerProceeds,
-        preparationDeadline: prepDeadline,
-        fulfilmentInstructions: `Prepare ${item.quantity}x SKU ${prod.sku} for BuyHive Field Agent collection & Stage-2 inspection.`,
-        collectionStatus: 'pending_prep',
-        stageTwoStatus: 'awaiting_seller_prep',
-        earningsStatus: 'pending',
-        fieldAgentRef: 'FA-PENDING',
-        inspectionLocationRef: 'BuyHive Central Inspection Bay',
+    if (state.cart.length === 0) return { ok: false, error: 'Your cart is empty.' };
+    try {
+      const meta = await fetchStorefrontMeta();
+      const location = payload.fulfilmentMethod === 'delivery' ? meta.locations.find((item) => item.slug === payload.deliveryAddress?.countySlug) : undefined;
+      if (payload.fulfilmentMethod === 'delivery' && !location) return { ok: false, error: 'Please choose a valid delivery county.' };
+      const response = await checkoutApiOrder({
+        customer_name: payload.customerName, customer_phone: payload.customerPhone, customer_email: payload.customerEmail,
+        fulfilment_method: payload.fulfilmentMethod, delivery_location_id: location?.id,
+        delivery_town: payload.deliveryAddress?.town, delivery_street: payload.deliveryAddress?.street,
+        collection_hub_name: payload.collectionPoint, order_notes: payload.orderNotes,
+        coupon_code: payload.couponCode?.trim() || undefined, payment_method: payload.paymentMethod,
       });
+      const order = { ...mapApiOrder(response.order, state.customerUser), paymentTransactionId: String(response.payment.id) };
+      setState((previous) => ({ ...previous, orders: [order, ...previous.orders], cart: [] }));
+      notify(response.payment.message, 'info');
+      return { ok: true, order };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Checkout could not be completed.' };
     }
-
-    let couponDiscount = 0;
-    let appliedCouponCode: string | undefined;
-    if (payload.couponCode) {
-      const check = validateCouponServerSide(payload.couponCode, subtotal);
-      if (check.valid && check.coupon) {
-        couponDiscount = check.discount;
-        appliedCouponCode = check.coupon.code;
-      }
-    }
-
-    const deliveryFee =
-      payload.fulfilmentMethod === 'delivery'
-        ? payload.deliveryAddress?.countySlug === 'nairobi'
-          ? 350
-          : 650
-        : 0;
-
-    const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryFee);
-    const collectionCode =
-      payload.fulfilmentMethod === 'store_collection'
-        ? `BH-${Math.floor(100000 + Math.random() * 899999)}`
-        : undefined;
-
-    const paymentPrefix =
-      payload.paymentMethod === 'mpesa'
-        ? 'MPESA-SBX'
-        : payload.paymentMethod === 'card'
-        ? 'CARD-SBX'
-        : payload.paymentMethod === 'paypal'
-        ? 'PP-SBX'
-        : 'BANK-SBX';
-
-    const newOrder: Order = {
-      id: orderId,
-      orderNumber,
-      customerId: state.customerUser.id,
-      customerName: payload.customerName,
-      customerPhone: payload.customerPhone,
-      customerEmail: payload.customerEmail,
-      fulfilmentMethod: payload.fulfilmentMethod,
-      deliveryAddress: payload.deliveryAddress,
-      collectionPoint: payload.collectionPoint,
-      collectionCode,
-      collectionConfirmed: false,
-      deliveryConfirmed: false,
-      orderNotes: payload.orderNotes,
-      paymentMethod: payload.paymentMethod,
-      paymentStatus: 'paid_sandbox',
-      paymentReference: `${paymentPrefix}-${Math.floor(100000 + Math.random() * 899999)}`,
-      subtotal,
-      productDiscounts: 0,
-      couponCode: appliedCouponCode,
-      couponDiscount,
-      deliveryFee,
-      taxAmount: 0,
-      totalAmount,
-      status: 'seller_notified',
-      statusHistory: [
-        { status: 'order_placed', label: 'Order Placed', timestamp: nowStr, note: 'Order validated server-side.' },
-        { status: 'payment_confirmed', label: 'Payment Confirmed (Sandbox)', timestamp: nowStr, note: `${payload.paymentMethod.toUpperCase()} sandbox settlement verified.` },
-        { status: 'seller_notified', label: 'Seller(s) Notified (Anonymized)', timestamp: nowStr, note: 'Seller(s) notified with anonymized fulfilment reference.' },
-      ],
-      sellerItems,
-      feedbackSubmitted: false,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-
-    const earnedPoints = Math.max(20, Math.floor(totalAmount / 150));
-
-    setState((prev) => ({
-      ...prev,
-      orders: [newOrder, ...prev.orders],
-      cart: [],
-      coupons: appliedCouponCode
-        ? prev.coupons.map((c) => (c.code === appliedCouponCode ? { ...c, status: 'used' } : c))
-        : prev.coupons,
-      products: prev.products.map((prod) => {
-        const bought = sellerItems.filter((si) => si.productId === prod.id);
-        if (bought.length === 0) return prod;
-        const qtySum = bought.reduce((acc, b) => acc + b.quantity, 0);
-        return {
-          ...prod,
-          stock: Math.max(0, prod.stock - qtySum),
-          salesCount: prod.salesCount + qtySum,
-        };
-      }),
-      customerUser: prev.customerUser
-        ? { ...prev.customerUser, loyaltyPoints: prev.customerUser.loyaltyPoints + earnedPoints }
-        : null,
-      rewardTransactions: [
-        {
-          id: `rw-${Date.now()}`,
-          description: `Order ${orderNumber} Pending Loyalty Points`,
-          points: earnedPoints,
-          date: new Date().toISOString().slice(0, 10),
-        },
-        ...prev.rewardTransactions,
-      ],
-      sellerMessages: [
-        ...sellerItems.map((si) => ({
-          id: `smsg-${Date.now()}-${si.id}`,
-          sellerId: si.sellerId,
-          type: 'order_ops' as const,
-          title: `New Fulfilment Order ${si.orderNumber}`,
-          body: `Prepare ${si.quantity}x ${si.productName} by ${si.preparationDeadline}. Hand over to BuyHive Field Agent only.`,
-          isRead: false,
-          createdAt: nowStr,
-        })),
-        ...prev.sellerMessages,
-      ],
-    }));
-
-    notify(`Order ${orderNumber} confirmed!`, 'success');
-    return { ok: true, order: newOrder };
   };
 
   const confirmStoreCollectionWithCode = async (orderId: string, code: string) => {
-    const order = state.orders.find((o) => o.id === orderId);
+    if (!backendSession || !state.customerUser) return { ok: false, error: 'Please sign in to the live BuyHive marketplace to confirm collection.' };
+    const order = state.orders.find((item) => item.id === orderId && item.customerId === state.customerUser?.id);
     if (!order) return { ok: false, error: 'Order not found.' };
-    if (order.fulfilmentMethod !== 'store_collection') {
-      return { ok: false, error: 'Order is not a store collection order.' };
+    if (order.fulfilmentMethod !== 'store_collection') return { ok: false, error: 'Order is not a store collection order.' };
+    try {
+      const response = await confirmApiCollection(orderId, code);
+      const updated = mapApiOrder(response.data, state.customerUser);
+      setState((previous) => ({ ...previous, orders: previous.orders.map((item) => item.id === orderId ? updated : item) }));
+      notify('Collection confirmed! You are now eligible to submit order feedback.', 'success');
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Collection confirmation failed.' };
     }
-    if (catalogSource === 'api') {
-      try {
-        const response = await confirmApiCollection(orderId,code);
-        const updated = mapApiOrder(response.data,state.customerUser);
-        setState((previous)=>({...previous,orders:previous.orders.map((item)=>item.id===orderId?updated:item)}));
-        notify('Collection confirmed! You are now eligible to submit order feedback.','success');
-        return {ok:true};
-      } catch(error) {
-        return {ok:false,error:error instanceof Error?error.message:'Collection confirmation failed.'};
-      }
-    }
-    if (order.collectionCode?.toUpperCase() !== code.trim().toUpperCase()) {
-      return { ok: false, error: 'Invalid collection code. Check your order confirmation code.' };
-    }
-    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    setState((prev) => ({
-      ...prev,
-      orders: prev.orders.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              collectionConfirmed: true,
-              status: 'collected',
-              statusHistory: [
-                ...o.statusHistory,
-                { status: 'collected', label: 'Collected & Receipt Confirmed', timestamp: nowStr, note: `Verified via secure collection code ${code}. Feedback eligibility unlocked.` },
-              ],
-              sellerItems: o.sellerItems.map((si) => ({
-                ...si,
-                earningsStatus: si.stageTwoStatus === 'passed' ? 'available' : si.earningsStatus,
-              })),
-            }
-          : o
-      ),
-    }));
-    notify('Collection confirmed! You are now eligible to submit order feedback.', 'success');
-    return { ok: true };
   };
 
   const confirmSandboxPayment: MarketplaceContextValue['confirmSandboxPayment'] = async (orderId,succeeded=true) => {
@@ -882,82 +686,35 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const submitOrderFeedback: MarketplaceContextValue['submitOrderFeedback'] = async (feedback) => {
-    if (!state.customerUser) return { ok: false, error: 'Login required.' };
-    const order = state.orders.find((o) => o.id === feedback.orderId && o.customerId === state.customerUser?.id);
+    if (!backendSession || !state.customerUser) return { ok: false, error: 'Please sign in to the live BuyHive marketplace before submitting feedback.' };
+    const order = state.orders.find((item) => item.id === feedback.orderId && item.customerId === state.customerUser?.id);
     if (!order) return { ok: false, error: 'Order not found.' };
-
-    // Strict Feedback Gate: Actual receipt MUST be confirmed
-    const receiptConfirmed =
-      (order.fulfilmentMethod === 'delivery' && order.deliveryConfirmed) ||
-      (order.fulfilmentMethod === 'store_collection' && order.collectionConfirmed) ||
-      order.status === 'completed';
-
-    if (!receiptConfirmed) {
-      return {
-        ok: false,
-        error: 'Feedback is strictly locked until delivery or store collection receipt is confirmed.',
-      };
+    if (order.feedbackSubmitted) return { ok: false, error: 'Feedback has already been submitted for this order.' };
+    try {
+      const response = await submitApiOrderFeedback(order.id, {
+        overall_rating: feedback.overallRating, would_shop_again: feedback.wouldShopAgain,
+        question_ratings: {
+          smooth_experience: feedback.answers.smoothExperience, easy_ordering: feedback.answers.easyOrdering,
+          convenient_payment: feedback.answers.convenientPayment, on_time_fulfilment: feedback.answers.onTimeFulfilment,
+          matched_description: feedback.answers.matchedDescription, good_condition: feedback.answers.goodCondition,
+          satisfactory_packaging: feedback.answers.satisfactoryPackaging, service_satisfaction: feedback.answers.serviceSatisfaction,
+        },
+        comments: feedback.comments,
+        complaints: feedback.answers.hadDifficulties ? feedback.answers.difficultyDetails : null,
+        improvement_suggestions: feedback.answers.improvementSuggestion,
+      });
+      setState((previous) => ({
+        ...previous,
+        orders: previous.orders.map((item) => item.id === order.id ? { ...item, feedbackSubmitted: true } : item),
+        customerUser: previous.customerUser
+          ? { ...previous.customerUser, loyaltyPoints: previous.customerUser.loyaltyPoints + response.loyalty_points_awarded }
+          : null,
+      }));
+      notify('Thank you! Your verified feedback was recorded.', 'success');
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Feedback could not be submitted.' };
     }
-    if (order.feedbackSubmitted) {
-      return { ok: false, error: 'Feedback has already been submitted for this order.' };
-    }
-    if (catalogSource === 'api') {
-      try {
-        const response=await submitApiOrderFeedback(order.id,{
-          overall_rating:feedback.overallRating,would_shop_again:feedback.wouldShopAgain,
-          question_ratings:{
-            smooth_experience:feedback.answers.smoothExperience,easy_ordering:feedback.answers.easyOrdering,
-            convenient_payment:feedback.answers.convenientPayment,on_time_fulfilment:feedback.answers.onTimeFulfilment,
-            matched_description:feedback.answers.matchedDescription,good_condition:feedback.answers.goodCondition,
-            satisfactory_packaging:feedback.answers.satisfactoryPackaging,service_satisfaction:feedback.answers.serviceSatisfaction,
-          },
-          comments:feedback.comments,complaints:feedback.answers.hadDifficulties?feedback.answers.difficultyDetails:null,
-          improvement_suggestions:feedback.answers.improvementSuggestion,
-        });
-        setState((previous)=>({...previous,
-          orders:previous.orders.map((item)=>item.id===order.id?{...item,feedbackSubmitted:true,status:'completed'}:item),
-          customerUser:previous.customerUser?{...previous.customerUser,loyaltyPoints:previous.customerUser.loyaltyPoints+response.loyalty_points_awarded}:null,
-        }));
-        notify('Thank you! Your verified feedback was recorded.','success');
-        return {ok:true};
-      } catch(error) {
-        return {ok:false,error:error instanceof Error?error.message:'Feedback could not be submitted.'};
-      }
-    }
-
-    const newFeedback: CustomerFeedback = {
-      ...feedback,
-      id: `fb-${Date.now()}`,
-      customerId: state.customerUser.id,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-
-    const newReviews: ProductReview[] = order.sellerItems.map((si) => ({
-      id: `rev-${Date.now()}-${si.id}`,
-      productId: si.productId,
-      orderId: order.id,
-      reviewerAlias: `${state.customerUser!.fullName.split(' ')[0]} · Verified Buyer`,
-      rating: feedback.overallRating,
-      comment: feedback.comments || 'Verified BuyHive inspected purchase.',
-      createdAt: new Date().toISOString().slice(0, 10),
-      verifiedPurchase: true,
-    }));
-
-    setState((prev) => ({
-      ...prev,
-      feedbacks: [newFeedback, ...prev.feedbacks],
-      reviews: [...newReviews, ...prev.reviews],
-      orders: prev.orders.map((o) => (o.id === order.id ? { ...o, feedbackSubmitted: true, status: 'completed' } : o)),
-      customerUser: prev.customerUser
-        ? { ...prev.customerUser, loyaltyPoints: prev.customerUser.loyaltyPoints + 50 }
-        : null,
-      rewardTransactions: [
-        { id: `rw-${Date.now()}`, description: `Verified Feedback Bonus (${order.orderNumber})`, points: 50, date: new Date().toISOString().slice(0, 10) },
-        ...prev.rewardTransactions,
-      ],
-    }));
-    notify('Thank you! Your verified feedback was recorded (+50 loyalty points).', 'success');
-    return { ok: true };
   };
 
   const redeemRewardPoints = (points: number) => {
